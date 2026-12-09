@@ -143,6 +143,19 @@ const extraBreak = LANDING_STROKES.map(() => true);
 let landT = -10;                  // when the skater last landed
 const ripples = [];               // lit groove arcs after a landing, record-local
 const bursts = [];                // star of spikes at the feet after a landing
+const impactStars = [];
+const starLifetime = .56;
+let airbornePose = false;
+function resetImpactStars() {
+  impactStars.length = 0;
+  airbornePose = false;
+}
+function markStarLanding(x,y) {
+  if (!galaxyScene() || reducedMotion) return;
+  const a=-surfaceAngle(), c=Math.cos(a), s=Math.sin(a);
+  impactStars.push({x:c*x-s*y, y:s*x+c*y, t:clock});
+}
+
 const keys = new Set();
 let clock = 0, interacted = false;
 
@@ -641,7 +654,7 @@ function beginSongLoad(kind,index,file){
       localArtUrl=tags.art?URL.createObjectURL(tags.art):null;
       trackIndex=kind==='file'?-1:index;
       if(galaxyScene()){analysis.ballet=planBallet(analysis);ringPhase=skyTravel=mistTravel=orbitAngle=0;orbitSpeed=.13;}
-      ripples.length=0;bursts.length=0;
+      ripples.length=0;bursts.length=0;resetImpactStars();
       songMeta=meta;moodInfo=analyzeMood(buf);beatEvents=0;beatDots=0;lastBeat=-1;lastPhrase=-1;
       if(kind==='file')applyTheme(COMBOS.find(c=>c.id===moodInfo.comboId)||COMBOS[0]);else applyTheme(galaxyScene()?galaxyTheme:COMBOS[index===0?0:1]);
       creditEl.textContent=kind==='file'?'你的音乐只在这台设备播放与分析':index===DEFAULT_TRACK?'Goodbye to Your Light · Kieran · 作词 / 作曲：Kieran':index===2?'《蛹》 · 原创歌手 rain · 专辑《蛹·夏》':'演示音乐为程序生成，可随时换成你的歌曲';
@@ -734,7 +747,7 @@ function audioFrame(dt) {
 }
 
 /* ---------- Actions ---------- */
-function jump() { if (sk.air) return; sk.air = true; sk.airT = 0; if (AU.enabled && needleOn) oneShot(AU.clickBuf, 0.35); }
+function jump() { if (sk.air) return; resetImpactStars(); sk.air = true; sk.airT = 0; if (AU.enabled && needleOn) oneShot(AU.clickBuf, 0.35); }
 function setRadius(r) { const cur = Math.hypot(sk.x, sk.y) || 1e-6; sk.x *= r / cur; sk.y *= r / cur; }
 // a new song starts at the lead-in groove, at the visible start spot (the old angle could be off-screen at the bottom)
 function resetToLeadIn() {
@@ -807,6 +820,7 @@ function update(dt) {
       sk.air = false; sk.z = 0;
       const lz = zoneOf(Math.hypot(sk.x, sk.y));
       if (lz !== 'off') {
+        markStarLanding(sk.x, sk.y);
         landT = clock; trailBreak = true; extraBreak.fill(true);
         bursts.push({ t: clock, x: sk.x, y: sk.y, hx: sk.hx, hy: sk.hy });
         if (lz !== 'label') {
@@ -818,6 +832,7 @@ function update(dt) {
     }
   }
   while (ripples.length && clock - ripples[0].t > 0.5) ripples.shift();
+  while (impactStars.length && clock-impactStars[0].t >= starLifetime) impactStars.shift();
   while (bursts.length && clock - bursts[0].t > 0.2) bursts.shift();
 
   const prevPos = pos, steering = !!target;
@@ -917,9 +932,22 @@ function update(dt) {
   const skating = !sk.air && !walkGround && (omega > 0.2 || moveSp > 0.35);
   // walking cadence follows the speed: about 1.6 steps a second at a stroll, up to 3.2 when hurried
   if (walking) sk.walkPhase += dt * Math.PI * Math.min(3.2, 1.6 + moveSp * 1.5);
+  const previousSoundTime=poseSourceTime;
   soundTime=audiblePosition();beatState=rhythmAt(AU.analysis,soundTime);elementState=elementsAt(AU.analysis,soundTime);updateSoundPose(dt);
   if(galaxyScene()) {
     const active=soundFollowing() && Math.abs(grooveRate)>.015 && !transportPaused;
+    const continuous = active && !sk.air && !scratching && grooveRate>0 &&
+      previousSoundTime!==null && soundTime>=previousSoundTime-.015 && soundTime-previousSoundTime<=.20;
+    if (!continuous || reducedMotion) airbornePose=false;
+    else if (renderedSoundPose) {
+      const pose=renderedSoundPose;
+      if (pose.rise>.08 && pose.feet.every(foot=>foot.lift+pose.rise>.06)) airbornePose=true;
+      if (airbornePose && pose.rise<.018 && pose.contact.some(Boolean)) {
+        const foot=footPositions()[pose.contact.indexOf(true)];
+        markStarLanding(foot[0],foot[1]);
+        airbornePose=false;
+      }
+    }
     flight=sampleFlight(active?AU.analysis:null,soundTime,active?elementState:{stepIndex:-1,low:0});
     const smoothing=1-Math.exp(-dt/.22);
     orbitSpeed+=(flight.speed-orbitSpeed)*smoothing;
@@ -1634,14 +1662,17 @@ function renderRingHalf(near) {
     ctx.strokeStyle='rgba(222,230,242,'+(.64*life)+')';
     ctx.lineWidth=Math.max(.55,Rpx*(.0013+.0018*life));ctx.stroke(path);
   }
-  // Touchdowns lift a few grains along the wake, not a radial burst.
-  if(!reducedMotion)for(const d of dots.slice(-16)){
-    const age=clock-d.t;if(age<0||age>.88)continue;
-    for(let j=0;j<3;j++){
-      const a=orbitAngle-age*(.05+.035*j),k=1+age*(j-1)*.009;
-      const [x,y]=projectOrbit(k*(Math.cos(a)*d.x-Math.sin(a)*d.y),k*(Math.sin(a)*d.x+Math.cos(a)*d.y));
-      ctx.fillStyle='rgba(239,226,215,'+(.58*(1-age/.88)**2)+')';
-      circlePath(ctx,x*Rpx,y*Rpx,Math.max(.65,Rpx*.0028)*(1-age*.55));ctx.fill();
+  if (!reducedMotion) for (const impact of impactStars) {
+    const progress=Math.min(1,(clock-impact.t)/starLifetime);
+    const reach=.004+.046*(1-(1-progress)**2);
+    for (let j=0;j<6;j++) {
+      const direction=j*2.39996+impact.t;
+      const radius=reach*(.62+.38*Math.cos(j*3)**2);
+      const x=impact.x+radius*Math.cos(direction), y=impact.y+radius*Math.sin(direction);
+      const [px,py]=projectOrbit(ca*x-sa*y,sa*x+ca*y);
+      ctx.fillStyle='rgba(239,235,229,'+(.86*(1-progress)**1.6)+')';
+      circlePath(ctx,px*Rpx,py*Rpx,Math.max(.8,Rpx*.0027)*(1-progress*.58));
+      ctx.fill();
     }
   }
   ctx.restore();
@@ -1800,7 +1831,7 @@ btnTheme.addEventListener('click',()=>{
   const choices = galaxyScene() ? [galaxyTheme,...COMBOS] : COMBOS;
   applyTheme(choices[(choices.indexOf(theme)+1)%choices.length]);
 });
-btnClear.addEventListener('click',()=>{trails.forEach(t=>t.length=0);dots.length=0;ripples.length=0;trailBreak=true;extraBreak.fill(true);draw();});
+btnClear.addEventListener('click',()=>{trails.forEach(t=>t.length=0);dots.length=0;resetImpactStars();ripples.length=0;trailBreak=true;extraBreak.fill(true);draw();});
 fileInput.addEventListener('change',()=>{const file=fileInput.files?.[0];fileInput.value='';if(file)beginSongLoad('file',-1,file);});
 function retryLoad(){const f=loadFailure;if(f)beginSongLoad(f.kind,f.index,f.file);}
 document.querySelector('#btnRetry').addEventListener('click',retryLoad);
@@ -1810,8 +1841,8 @@ document.querySelector('#btnSync').addEventListener('click',e=>{syncEnabled=!syn
 document.querySelector('#btnMotion').addEventListener('click',e=>{reducedMotion=!reducedMotion;e.currentTarget.setAttribute('aria-pressed',String(reducedMotion));e.currentTarget.textContent=reducedMotion?'轻动效':'完整动效';});
 reducedMedia.addEventListener('change',e=>{reducedMotion=e.matches;document.querySelector('#btnMotion').setAttribute('aria-pressed',String(reducedMotion));document.querySelector('#btnMotion').textContent=reducedMotion?'轻动效':'完整动效';});
 const seek=document.querySelector('#seek');
-seek.addEventListener('input',()=>{if(!AU.buffer)return;const t=Number(seek.value)/1000*AU.buffer.duration;const r=rFromPos(t);stopSource(0.01);grooveR=r;setRadius(r);pos=t;target=null;prevLocalAng=null;lastBeat=-1;poseSourceTime=null;trails.forEach(a=>a.length=0);dots.length=0;audioFrame(0);draw();hud();});
-document.querySelector('#btnReplay').addEventListener('click',()=>{if(!AU.buffer){enableAudio();return;}stopSource(0.01);const r=G.start-0.0003;grooveR=r;setRadius(r);pos=0;target=null;prevLocalAng=null;lastBeat=-1;if(transportPaused){transportPaused=false;AU.ctx.resume();syncButtons();}});
+seek.addEventListener('input',()=>{if(!AU.buffer)return;const t=Number(seek.value)/1000*AU.buffer.duration;const r=rFromPos(t);stopSource(0.01);grooveR=r;setRadius(r);pos=t;resetImpactStars();target=null;prevLocalAng=null;lastBeat=-1;poseSourceTime=null;trails.forEach(a=>a.length=0);dots.length=0;audioFrame(0);draw();hud();});
+document.querySelector('#btnReplay').addEventListener('click',()=>{resetImpactStars();if(!AU.buffer){enableAudio();return;}stopSource(0.01);const r=G.start-0.0003;grooveR=r;setRadius(r);pos=0;target=null;prevLocalAng=null;lastBeat=-1;if(transportPaused){transportPaused=false;AU.ctx.resume();syncButtons();}});
 document.querySelector('#lyricInput').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;const generation=owner.generation;try{if(file.size>200000)throw Error('歌词文件过大');const lines=parseLRC(await file.text());if(generation!==owner.generation)return;lyricLines=lines;lyricSource='user-lrc';notify('已按 LRC 时间载入歌词与动作意图');}catch(err){notify(err.message);}finally{e.target.value='';}});
 document.querySelector('#syncOffset').addEventListener('input',e=>{syncOffset=Number(e.target.value)/1000;document.querySelector('#syncOffsetValue').textContent=(syncOffset>=0?'+':'')+Math.round(syncOffset*1000)+' ms';});
 function renderWaveform(){const el=document.querySelector('#waveform');el.replaceChildren();const wave=AU.analysis?.waveform||Array(100).fill(0.1);for(const value of wave){const bar=document.createElement('i');bar.style.height=Math.max(3,value*24)+'px';el.append(bar);}}
@@ -1880,7 +1911,7 @@ document.documentElement.classList.add('galaxy');layout(); applyTheme(galaxyThem
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);   // credit width changes once fonts load
 requestAnimationFrame(loop);
 
-window.__groove = { flight:()=>galaxyScene()?{speed:orbitSpeed,near:flight.flybys.length,impact:flight.impact,ringPhase,ringOffset:ringY()-cy,skyTravel,mistTravel}:null, catalogue:()=>Object.keys(MOTION_CATALOG), motion:()=>({time:soundTime,elements:elementState,pose:currentPoseSpec(),feet:footPositions(),lyric:lyricAt(lyricLines,soundTime),lyricSource}),analysis:()=>AU.analysis, rhythm:()=>({analysis:AU.analysis?{bpm:AU.analysis.bpm,confidence:AU.analysis.confidence,mode:AU.analysis.mode,beats:AU.analysis.beats.length,onsets:AU.analysis.onsets.length}:null,sample:beatState,events:beatEvents,dots:beatDots,move:move.type,phase:sk.phase,sync:syncEnabled,reduced:reducedMotion,paused:transportPaused}), resources:()=>({contextTime:AU.ctx?.currentTime||0,clockRecoveries,pcmBytes:storedBytes(),budget:MEMORY_BUDGET,generation:owner.generation,pending:pendingTrack?.name||null,failure:loadFailure?.name||null,context:AU.ctx?.state}), get state() { return { zone, needleOn, pos, r: Math.hypot(sk.x, sk.y), scratching, air: sk.air, rpmNow, trail: trails[0].length, src: !!AU.src, buffer: !!AU.buffer, enabled: AU.enabled }; },
+window.__groove = { flight:()=>galaxyScene()?{landingBursts:impactStars.length,speed:orbitSpeed,near:flight.flybys.length,impact:flight.impact,ringPhase,ringOffset:ringY()-cy,skyTravel,mistTravel}:null, catalogue:()=>Object.keys(MOTION_CATALOG), motion:()=>({time:soundTime,elements:elementState,pose:currentPoseSpec(),feet:footPositions(),lyric:lyricAt(lyricLines,soundTime),lyricSource}),analysis:()=>AU.analysis, rhythm:()=>({analysis:AU.analysis?{bpm:AU.analysis.bpm,confidence:AU.analysis.confidence,mode:AU.analysis.mode,beats:AU.analysis.beats.length,onsets:AU.analysis.onsets.length}:null,sample:beatState,events:beatEvents,dots:beatDots,move:move.type,phase:sk.phase,sync:syncEnabled,reduced:reducedMotion,paused:transportPaused}), resources:()=>({contextTime:AU.ctx?.currentTime||0,clockRecoveries,pcmBytes:storedBytes(),budget:MEMORY_BUDGET,generation:owner.generation,pending:pendingTrack?.name||null,failure:loadFailure?.name||null,context:AU.ctx?.state}), get state() { return { zone, needleOn, pos, r: Math.hypot(sk.x, sk.y), scratching, air: sk.air, rpmNow, trail: trails[0].length, src: !!AU.src, buffer: !!AU.buffer, enabled: AU.enabled }; },
   toScreen, toPlane, skScreen: () => [...toScreen(sk.x, sk.y), skH], props: () => props,
   // frame-stepping for side-by-side checks against the reference video
   pause: v => { paused = v; }, step: (n, dt) => { for (let i = 0; i < n; i++) update(dt); draw(); hud(); }, jump, landT: () => landT, clock: () => clock, place: (x, y) => { sk.x = x; sk.y = y; grooveR = null; }, audio: () => ({ rate: grooveRate, dir: AU.srcDir, src: !!AU.src, rev: !!AU.revBuffer, revCh: AU.revBuffer && AU.revBuffer.numberOfChannels, sr: AU.buffer && AU.buffer.sampleRate, ch: AU.buffer && AU.buffer.numberOfChannels, dur: AU.buffer && AU.buffer.duration, skipping: scratching, notice: AU.notice && AU.notice.text }), theme: () => theme.id, track: () => ({ index: trackIndex, loading: !!AU.loading, dur: AU.buffer && AU.buffer.duration, progress: trackProgress.slice(), requested: TRACKS.map((_, i) => !!trackBytes[i]) }), selectTrack, meta: () => ({ title: songMeta.title, artist: songMeta.artist, sub: songMeta.sub, roller: !!songMeta.roller }), mood: () => moodInfo,
