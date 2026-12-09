@@ -824,7 +824,7 @@ function update(dt) {
         landT = clock; trailBreak = true; extraBreak.fill(true);
         bursts.push({ t: clock, x: sk.x, y: sk.y, hx: sk.hx, hy: sk.hy });
         if (lz !== 'label') {
-          shootStrands();
+          if (!galaxyScene()) shootStrands();
           if (AU.enabled) oneShot(AU.thumpBuf, 0.7);
         }
         try { if (COARSE && navigator.vibrate) navigator.vibrate(18); } catch (e) {}   // haptic tap on landing (Android)
@@ -966,7 +966,7 @@ function update(dt) {
   const since = clock - landT;
   // measured: after a landing the two lines spread apart and thicken for ~2.1 s, then ease back over ~0.6 s
   const spread = since < 0 ? 0 : since < 2.1 ? 1 : Math.max(0, 1 - (since - 2.1) / 0.6);
-  if (heard) {
+  if (heard && !sk.air) {
     const ca = Math.cos(-surfaceAngle()), sa = Math.sin(-surfaceAngle());
     const toLocal = (fx, fy) => [fx * ca - fy * sa, fx * sa + fy * ca];
     const feet = footPositions(spread);
@@ -992,7 +992,7 @@ function update(dt) {
     trailBreak = false;
     // landing bundle: extra strokes in the first moments, starting a frame or two apart so their ends stagger
     const px = -sk.hy, py = sk.hx;          // points toward the record center
-    LANDING_STROKES.forEach((st, j) => {
+    if (!galaxyScene()) LANDING_STROKES.forEach((st, j) => {
       if (since >= st.start && since < st.end) {
         const lat = st.lat * SKATER_R, [lx, ly] = toLocal(sk.x + px * lat, sk.y + py * lat);
         const fade = st.start === 0 && st.end > 0.2 && since > 0.12 ? 1 - (since - 0.12) / (st.end - 0.12) : 1;
@@ -1004,7 +1004,7 @@ function update(dt) {
   if (!persistTrail) while (dots.length && clock - dots[0].t > TRAIL_LIFE) dots.shift();
   if(dots.length>3000)dots.splice(0,dots.length-3000);
   for (const tr of trails) {
-    if (!persistTrail) { while (tr.length && clock - tr[0].t > TRAIL_LIFE) tr.shift(); if (tr.length) tr[0].b = true; }
+    if (!persistTrail) { while (tr.length && clock - tr[0].t > (galaxyScene() ? .92 : TRAIL_LIFE)) tr.shift(); if (tr.length) tr[0].b = true; }
     else if (tr.length > 10000) { tr.splice(0, tr.length - 10000); tr[0].b = true; }
   }
 }
@@ -1501,7 +1501,14 @@ function drawPose(g, pose, map, flat) {
   pose.legs.forEach(l => leg(l, u * 0.105, u * 0.08, colors.pants));
   const drawArm = i => {
     const shoulder = pose.shoulders[i], hand = pose.hands[i], elbow = pose.elbows?.[i];
-    line(elbow ? [shoulder, elbow, hand] : [shoulder, hand], u*(girl?.055:.072), girl?colors.skin:colors.shirt);
+    if (girl && elbow) {
+      const [sx,sy]=pt(shoulder),[ex,ey]=pt(elbow),[hx,hy]=pt(hand);
+      g.strokeStyle=flat||colors.skin;g.lineWidth=u*.055;g.lineCap='round';
+      g.beginPath();g.moveTo(sx,sy);
+      g.lineTo(ex+(sx-ex)*.22,ey+(sy-ey)*.22);
+      g.quadraticCurveTo(ex,ey,ex+(hx-ex)*.22,ey+(hy-ey)*.22);
+      g.lineTo(hx,hy);g.stroke();
+    } else line(elbow ? [shoulder,elbow,hand] : [shoulder,hand],u*(girl?.055:.072),girl?colors.skin:colors.shirt);
     if (girl) {
       const next = elbow || hand;
       const cuff = shoulder.map((v,j) => v + (next[j]-v)*(elbow ? .24 : .12));
@@ -1639,28 +1646,34 @@ function renderRingHalf(near) {
   ctx.drawImage(vinylTex,-Rpx,-Rpx,2*Rpx,2*Rpx);
   paintDriftingDust(ctx,Rpx,ringPhase,near);
   const ca=Math.cos(orbitAngle),sa=Math.sin(orbitAngle);
+  // Draw connected contact strokes. Flush on lift or a jump in position, so
+  // crossovers and transport changes never leave a diagonal join across a gap.
   const paths=new Map();
-  for(const tr of trails.slice(0,2)){
-    let previous=null;
-    for(const point of tr){
+  for (const trail of trails.slice(0,2)) {
+    let previous=null, previousBand=-1;
+    for (const point of trail) {
       const [x,y]=projectOrbit(ca*point.x-sa*point.y,sa*point.x+ca*point.y);
-      const next=[x*Rpx,y*Rpx];
-      if(previous&&!point.b&&(!point.hide||clock>=point.hide)){
-        const life=persistTrail?1:Math.max(0,1-(clock-point.t)/TRAIL_LIFE);
-        const key=Math.max(0,Math.min(11,Math.floor(life*11)));
-        if(!paths.has(key))paths.set(key,new Path2D());
-        const path=paths.get(key);path.moveTo(...previous);path.lineTo(...next);
-      }
-      previous=next;
+      const age=clock-point.t;
+      const fade=Math.max(0,1-age/.92);
+      const opacity=persistTrail ? .23+.77*fade*fade : fade*fade;
+      const band=Math.round(opacity*24);
+      const gap=previous && (Math.hypot(x-previous.x,y-previous.y)>.08 || point.t-previous.t>.085);
+      if (previous && band && !gap && !point.b) {
+        if (!paths.has(band)) paths.set(band,new Path2D());
+        const path=paths.get(band);
+        if (previousBand!==band) path.moveTo(previous.x*Rpx,previous.y*Rpx);
+        path.lineTo(x*Rpx,y*Rpx);
+        previousBand=band;
+      } else previousBand=-1;
+      previous={x,y,t:point.t};
     }
   }
-  ctx.lineCap='round';
-  for(const [key,path] of paths){
-    const life=(key+.5)/12;
-    ctx.strokeStyle='rgba(154,194,224,'+(.12*life)+')';
-    ctx.lineWidth=Rpx*(.004+.006*life);ctx.stroke(path);
-    ctx.strokeStyle='rgba(222,230,242,'+(.64*life)+')';
-    ctx.lineWidth=Math.max(.55,Rpx*(.0013+.0018*life));ctx.stroke(path);
+  ctx.lineCap='round';ctx.lineJoin='round';
+  for (const [band,path] of paths) {
+    const strength=band/24;
+    ctx.strokeStyle='rgba(223,231,244,'+(.67*strength)+')';
+    ctx.lineWidth=Math.max(.58,Math.min(1.6,Rpx*.0026))*(.65+.35*strength);
+    ctx.stroke(path);
   }
   if (!reducedMotion) for (const impact of impactStars) {
     const progress=Math.min(1,(clock-impact.t)/starLifetime);

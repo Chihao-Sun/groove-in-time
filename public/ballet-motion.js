@@ -24,6 +24,19 @@ const mix=(a,b,w)=>a+(b-a)*w;
 export function applyBallet(pose,figures,time,reduced) {
   if(pose.ending||pose.accent)return;
   const f=figures?.find(f=>time>f.start && time<f.end);
+  // Soften the standing knee and lift the chest between featured figures.
+  const lift = reduced ? .5 : 1;
+  pose.hip += .035*lift;
+  pose.neck += .072*lift;
+  pose.head += .09*lift;
+  pose.lean *= .78;
+  pose.kneesForward *= .80;
+  for (let i=0; i<2; i++) {
+    const side=i ? -1 : 1;
+    pose.hands[i].lat += side*.09*lift;
+    pose.elbows[i].lat += side*.055*lift;
+    pose.elbows[i].lift += .065*lift;
+  }
   if(!f)return;
   const p=(time-f.start)/(f.end-f.start);
   const envelope=ease(Math.min(1,p/.27,(1-p)/.3));
@@ -40,14 +53,28 @@ export function applyBallet(pose,figures,time,reduced) {
   leg.lat=mix(leg.lat,f.side*(cross?-.13:turn?.12:.24),gain);
   leg.bend=mix(leg.bend,turn?.9:.16,gain);
   support.lift*=1-gain;support.al=mix(support.al,.06,gain);
-  pose.hipLat=mix(pose.hipLat,-f.side*.08,gain);
-  pose.lean=mix(pose.lean,turn?.025:cross?.12:.24,gain);
+  // Travel over the planted skate. The sternum follows the pelvis while the
+  // eyes follow the leading arm. A turn gathers the arms in front of the ribs.
+  pose.hipLat=mix(pose.hipLat,support.lat*.83,gain);
+  pose.torsoLat=mix(pose.torsoLat,support.lat*.68,gain);
+  pose.lean=mix(pose.lean,turn?.025:cross?.095:.20,gain);
+  pose.neck=mix(pose.neck,turn?.79:.755,gain);
+  pose.head=mix(pose.head,turn?.995:.962,gain);
+  pose.headYaw+=f.side*(turn?.10:.23)*gain;
+  support.bend=mix(support.bend,cross?.54:.26,gain);
+  const gather=turn ? Math.sin(Math.PI*p)**2 : 0;
   for(let i=0;i<2;i++){
     const h=pose.hands[i],el=pose.elbows[i],side=i?-1:1;
-    h.lat=mix(h.lat,side*(turn?.18:cross?.39:.57),gain);
-    h.lift=mix(h.lift,turn?.88:i===free?.76:.50,gain);
-    el.lat=mix(el.lat,side*(turn?.28:.34),gain);
-    el.lift=mix(el.lift,turn?.69:.54,gain);
+    const balance=f.type==='balance';
+    const leading=balance ? side!==f.side : side===f.side;
+    const reach=leading ? (balance ? .52 : .34) : -.15;
+    const span=balance && leading ? .29 : (cross ? .52 : .55);
+    h.al=mix(h.al,mix(reach,.32,gather),gain);
+    h.lat=mix(h.lat,side*mix(span,.13,gather),gain);
+    h.lift=mix(h.lift,mix(leading?.82:.62,.64,gather),gain);
+    el.al=mix(el.al,mix(reach*.43,.16,gather),gain);
+    el.lat=mix(el.lat,side*mix(.11+(span-.11)*.55,.27,gather),gain);
+    el.lift=mix(el.lift,mix(leading?.76:.69,.60,gather),gain);
   }
   pose.contact=pose.feet.map(foot=>foot.lift+pose.rise<.018);
   if(envelope>.3)pose.intent=turn?'收臂单足转身':cross?'交叉换刃滑行':'单脚燕式平衡';

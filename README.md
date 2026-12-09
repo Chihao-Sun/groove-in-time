@@ -1,6 +1,6 @@
 # Groove in time · 节奏滑行
 
-0.10.2 / BUILD12。默认曲目为Goodbye to Your Light，Kieran；使用用户提供的头像，作词／作曲署名均据截图。音乐声音元素驱动脚步、肩肘、手腕、重心和伸展；中文歌词补充动作意图，无固定花式轮换。
+0.11.0 / BUILD13。默认曲目为Goodbye to Your Light，Kieran；使用用户提供的头像，作词／作曲署名均据截图。音乐声音元素驱动脚步、肩肘、手腕、重心和伸展；中文歌词补充动作意图，无固定花式轮换。
 
 《Goodbye to Your Light》使用专属星云舞台。云层与足迹随乐句舒缓漂移，低频重音从舞者身旁带出星光。芭蕾舞者身穿白色短袖连体练功服、白色短裙与浅白色舞袜，单发髻。真实乐句驱动单脚燕式、交叉滑行与单足转身。轻动效固定星空，暂停时星空随播放一起停住。
 
@@ -16,4 +16,4 @@
 
 运行 `npm test` 执行单元测试。`npm run build` 生成可独立托管的静态目录 dist/。可选的浏览器测试使用 Playwright，安装后运行 `npx playwright install chromium`。浏览器测试支持通过 CHROME_PATH 指定已有 Chrome。
 
-歌曲、图像与原作署名见 [ATTRIBUTION.md](ATTRIBUTION.md)。公开源码对应站点 0.10.2 / BUILD12。
+歌曲、图像与原作署名见 [ATTRIBUTION.md](ATTRIBUTION.md)。公开源码对应站点 0.11.0 / BUILD13。
