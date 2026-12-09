@@ -1,6 +1,6 @@
 import { projectOrbit, unprojectOrbit, cameraScale, roll, projectedGlobeRadius } from './orbit-camera.js';
 import { sampleFlight, drawFlybys } from './starlight.js';
-import { drawPracticeSkirt } from './ballet-costume.js';
+import { practiceCostume, drawPracticeCostume } from './ballet-costume.js';
 import { planBallet, applyBallet, carryBallet } from './ballet-motion.js';
 import { galaxyTheme, drawSky, drawPlanet, paintOrbit, paintDriftingDust } from './galaxy.js';
 import { elementsAt, soundPoseAt, parseLRC, lyricAt, moodAt } from './sound-motion.js';
@@ -53,7 +53,7 @@ const DEFAULT_TRACK=3;
 let trackIndex=DEFAULT_TRACK;
 const galaxyScene = () => TRACKS[trackIndex]?.scene === 'galaxy';
 const girlColors = {
-  hair:'#735f86', shirt:'#fff0ed', pants:'#f4dae5', skate:'#f7ffff',
+  hair:'#735f86', shirt:'#fffefd', pants:'#e5e6ed', skate:'#f7ffff',
   wheel:'#77e5ff', skin:'#ffdbce', hand:'#ffdbc9'
 };
 let songMeta={title:TRACKS[DEFAULT_TRACK].title,artist:'Kieran',sub:TRACKS[DEFAULT_TRACK].version,roller:false};
@@ -1414,7 +1414,7 @@ function buildPose(spec = currentPoseSpec()) {
       const x=sk.x+(fx*al+qx*lat)*skH/Rpx,y=sk.y+(fy*al+qy*lat)*skH/Rpx;
       const [px,py]=projectOrbit(x,y,((lift+(spec.rise||0))*skH+sk.z)/Rpx);
       const [,groundY]=toScreen(x,y);
-      return [cx+Rpx*px,groundY,groundY-(ringY()+Rpx*py)];
+      return [cx+Rpx*px,groundY,groundY-(ringY()+Rpx*py),cameraScale(y,((lift+(spec.rise||0))*skH+sk.z)/Rpx)];
     }
     const ox = (fx * al + qx * lat) * u, oy = (fy * al + qy * lat) * u;
     return [gx + M.a * ox + M.c * oy, gy + M.b * ox + M.d * oy, (lift + (spec.rise || 0)) * u + sk.z];   // rise: a spin's hop
@@ -1443,7 +1443,7 @@ function buildPose(spec = currentPoseSpec()) {
   const armShoulders = [shoulders[1], shoulders[0]];
   // where the face points: the heading, turned by a head turn (look around)
   const hyc = Math.cos(spec.headYaw || 0), hys = Math.sin(spec.headYaw || 0);
-  return { elbows:spec.elbows?.map(h=>P(h.al,h.lat,h.lift)),legs, hip, hips, neck, head, shoulders: armShoulders, hands, u, ground: [gx, gy], face: [fx * hyc - fy * hys, fx * hys + fy * hyc], faceUp: spec.faceUp || 0 };
+  return { garment:galaxyScene()?practiceCostume(P,spec):null, elbows:spec.elbows?.map(h=>P(h.al,h.lat,h.lift)),legs, hip, hips, neck, head, shoulders: armShoulders, hands, u, ground: [gx, gy], face: [fx * hyc - fy * hys, fx * hys + fy * hyc], faceUp: spec.faceUp || 0 };
 }
 function drawPose(g, pose, map, flat) {
   const girl = galaxyScene(), colors = girl ? girlColors : COL;
@@ -1471,21 +1471,28 @@ function drawPose(g, pose, map, flat) {
   };
   if (!flat && !girl && sk.onGreen) pose.legs.forEach(l => leg(l, u * 0.15, u * 0.12, '#0E2E24'));
   pose.legs.forEach(l => leg(l, u * 0.105, u * 0.08, colors.pants));
-  if(girl && !flat)for(const l of pose.legs){
-    const [ax,ay]=pt(l.foot),[kx,ky]=pt(l.knee);
-    g.strokeStyle='#ce97ad';g.lineWidth=u*.018;g.lineCap='round';
-    for(let i=0;i<2;i++){
-      const p=.09+i*.16,q=p+.16;
-      g.beginPath();g.moveTo(ax+(kx-ax)*p-u*.035,ay+(ky-ay)*p);
-      g.lineTo(ax+(kx-ax)*q+u*.035,ay+(ky-ay)*q);g.moveTo(ax+(kx-ax)*p+u*.035,ay+(ky-ay)*p);
-      g.lineTo(ax+(kx-ax)*q-u*.035,ay+(ky-ay)*q);g.stroke();
+  const drawArm = i => {
+    const shoulder = pose.shoulders[i], hand = pose.hands[i], elbow = pose.elbows?.[i];
+    line(elbow ? [shoulder, elbow, hand] : [shoulder, hand], u*(girl?.055:.072), girl?colors.skin:colors.shirt);
+    if (girl) {
+      const next = elbow || hand;
+      const cuff = shoulder.map((v,j) => v + (next[j]-v)*(elbow ? .24 : .12));
+      line([shoulder,cuff],u*.072,colors.shirt);
     }
+    if (!flat) {
+      const [x,y]=pt(hand);
+      g.fillStyle=colors.hand; circlePath(g,x,y,u*.04); g.fill();
+    }
+  };
+  if (girl) {
+    const far = pose.shoulders[0][3] <= pose.shoulders[1][3] ? 0 : 1;
+    drawArm(far);
+    drawPracticeCostume(g,pose.garment,pt,flat);
+    drawArm(1-far);
+  } else {
+    line([pose.hip,pose.neck],u*.25,colors.shirt);
+    pose.hands.forEach((_,i)=>drawArm(i));
   }
-  line([pose.hip, pose.neck], u * (girl?.19:.25), colors.shirt);
-  if (girl) drawPracticeSkirt(g,pt(pose.hip),pt(pose.neck),u,flat);
-  // long sleeves, lighter hands
-  pose.hands.forEach((h, i) => line(pose.elbows?[pose.shoulders[i],pose.elbows[i],h]:[pose.shoulders[i], h], u * (girl?.055:.072), girl?colors.skin:colors.shirt));
-  if (!flat) pose.hands.forEach(h => { const [x, y] = pt(h); g.fillStyle = colors.hand; circlePath(g, x, y, u * 0.04); g.fill(); });
   // head: a round head under a big dark bob of hair. The face is drawn on a sphere and projected with the same camera
   // as everything else, so it shows correctly from every side (user request: think of a real person seen from 8 sides).
   // Measured on the reference (frames 15, 100, 266, 280 at 8x): riding toward the lower left, the face shows under the

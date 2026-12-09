@@ -70,10 +70,10 @@ export function drawPlanet(g,x,y,r,halo=true) {
 // Soft radial falloffs are cached, while a handful of angular dust lanes
 // drift at different speeds above them. Coordinates are in units of ring radius.
 const lanes=[
-  [.419,.055,'194,181,211',.22],[.476,.036,'213,205,211',.30],
-  [.58,.126,'158,176,214',.36],[.655,.052,'210,211,228',.39],
-  [.721,.079,'217,193,194',.35],[.773,.048,'238,218,209',.47],
-  [.836,.067,'181,197,223',.30],[.905,.046,'194,204,229',.21],
+  [.419,.055,'194,181,211',.22],[.476,.032,'225,217,223',.43],
+  [.58,.105,'158,176,214',.40],[.655,.044,'222,224,240',.54],
+  [.721,.079,'217,193,194',.35],[.773,.039,'243,229,220',.60],
+  [.836,.067,'181,197,223',.30],[.905,.040,'201,212,235',.33],
   [.954,.065,'165,178,218',.13]
 ];
 export function paintOrbit(g,s) {
@@ -86,6 +86,17 @@ export function paintOrbit(g,s) {
       fade.addColorStop(offset,'rgba('+rgb+','+alpha*opacity+')');
     }
     g.fillStyle=fade;g.fillRect(-outer,-outer,2*outer,2*outer);g.restore();
+  }
+  // Reflected light picks out three rims on the near half of the ring.
+  for (const radius of [.478,.66,.788]) {
+    const e = orbitEllipse(radius);
+    const light = g.createLinearGradient(0,e.y-e.ry,0,e.y+e.ry);
+    light.addColorStop(0,'rgba(231,233,249,.04)');
+    light.addColorStop(.5,'rgba(231,233,249,.11)');
+    light.addColorStop(1,'rgba(246,241,244,.36)');
+    g.strokeStyle = light;
+    g.lineWidth = Math.max(1.3/s,.003);
+    g.beginPath();g.ellipse(0,e.y,e.rx,e.ry,0,0,tau);g.stroke();
   }
   // Sparse ice strata with different widths and spacing, tapering into mist.
   for(let i=0;i<39;i++){
