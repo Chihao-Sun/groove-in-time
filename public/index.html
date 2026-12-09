@@ -1,0 +1,181 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="description" content="将音乐的节奏变成小人的舞步与脚下轨迹。本地交互原型。"><meta property="og:title" content="Groove in time · 节奏滑行"><meta property="og:description" content="音频分析驱动小人舞步与轨迹。音乐互动原型。"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><style>[hidden]{display:none!important}body{margin:0}</style><title>Groove in time · 节奏滑行</title></head><body>
+<!-- One family throughout: Archivo, whose width axis (62-125%) at 125% and heavy weight is the closest Google Fonts
+     match to the wide, flat-cut lettering on the original "ROLLER" label. -->
+
+<style>
+/* Layout: a 4:5 "reel" composition centered in the viewport; the record is huge and cropped left and bottom,
+   a pale panel cuts the top-left corner diagonally and carries the credit to the original work.
+   Flat two-tone illustration with an animated print grain. Colours are the original's, measured from the video
+   (docs/reference-analysis.md 4 and 4-1), used with Bénédict Aubry's permission. */
+:root{
+  --plinth:#1E6951;        /* deep green turntable body (measured) */
+  --plinth-shadow:#0F2A21; /* hard drop shadow of the record (measured) */
+  --panel:#F8E3E8;         /* pale pink corner panel (measured) */
+  --record:#F6DFE6;        /* record (changes with the colour combo) */
+  --groove:#E4CCD4;        /* groove lines */
+  --trail:#EE6C5E;         /* coral skate trail (measured) */
+  --trail-deep:#C2483D;    /* darker tone for the landing groove arcs */
+  --trail-ink:#0F2E25;     /* text on a trail-coloured button */
+  --ink:#163D31;           /* dark green text on the pale panel */
+  --hud-bg:rgba(12,40,32,.80);
+  --hud-solid:rgba(12,40,32,.93);
+  --hud-fg:#F6EFF2;
+  --hud-dim:#AFC9BE;
+  --hard-shadow:3px 4px 0 rgba(15,42,33,.35);
+  --f-ui:"Archivo",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color-scheme:light;
+}
+html,body{height:100%}
+body{background:var(--plinth);color:var(--hud-fg);font-family:var(--f-ui);overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#stage.dragging{cursor:grabbing}
+button,label{touch-action:manipulation}
+
+/* bottom controls */
+.hud{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);z-index:2;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:center;pointer-events:none}
+.meta{pointer-events:auto;display:flex;gap:8px;align-items:center;padding:7px 12px;border-radius:999px;background:var(--hud-bg);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font:500 12.5px/1.2 var(--f-ui);min-width:0}
+#status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--hud-dim);flex:none}
+.meta[data-state="live"] .dot{background:var(--trail);box-shadow:0 0 0 3px color-mix(in srgb,var(--trail) 30%,transparent)}
+.meta[data-state="warn"] .dot{background:#FFD45C}
+.time{font-variant-numeric:tabular-nums;color:var(--hud-dim);flex:none}
+.bar{pointer-events:auto;display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center;padding:5px;border-radius:999px;background:var(--hud-bg);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.bar button,.bar .file,.jump{font:600 12.5px/1 var(--f-ui);color:var(--hud-fg);background:transparent;border:0;border-radius:999px;padding:8px 12px;cursor:pointer;box-sizing:border-box;min-height:36px;display:inline-flex;align-items:center;gap:7px}
+.bar button:hover,.bar .file:hover{background:rgba(255,255,255,.1)}
+.bar button:focus-visible,.bar .file:focus-within,.jump:focus-visible,.vh-btn:focus-visible{outline:2px solid var(--trail);outline-offset:2px}
+.bar button[aria-pressed="true"]{background:var(--hud-fg);color:var(--ink)}
+.bar .primary{background:var(--trail);color:var(--trail-ink)}
+.bar .primary[aria-pressed="true"]{background:transparent;color:var(--hud-fg)}
+.ico{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.swatch{width:16px;height:16px;border-radius:50%;flex:none;background:var(--record);box-shadow:inset 0 0 0 3.5px var(--trail),0 0 0 1px rgba(255,255,255,.35)}
+.jump{pointer-events:auto;background:var(--hud-bg);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:8px 16px;min-height:46px;font-weight:800;font-stretch:125%;letter-spacing:.02em}
+.jump:hover{background:var(--hud-solid)}
+/* keyboard hint (screens larger than a phone): keycaps in the pale panel colour with the same hard shadow as the cards */
+.key{display:inline-grid;place-items:center;min-width:17px;height:16px;padding:0 3px;box-sizing:border-box;border-radius:4px;background:var(--panel);color:var(--ink);font:800 9px/1 var(--f-ui);font-stretch:112%;box-shadow:1px 2px 0 rgba(6,24,18,.55)}
+.key-wide{min-width:0;padding:0 7px;margin-left:9px;font-weight:700;letter-spacing:.04em}
+.keys{order:-1;pointer-events:auto;display:flex;align-items:center;gap:9px;padding:5px 14px 5px 9px;min-height:46px;box-sizing:border-box;border-radius:999px;background:var(--hud-bg);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.wasd{display:grid;grid-template-columns:repeat(3,17px);grid-template-rows:16px 16px;gap:3px 2px}
+/* inverted T: W on top over S, then A S D */
+.wasd .key:nth-child(1){grid-area:1/2}.wasd .key:nth-child(2){grid-area:2/1}.wasd .key:nth-child(3){grid-area:2/2}.wasd .key:nth-child(4){grid-area:2/3}
+.keys-lbl{display:grid;font:700 12.5px/1.1 var(--f-ui);color:var(--hud-fg)}
+.keys-lbl small{font:500 10px/1.2 var(--f-ui);color:var(--hud-dim)}
+.hud-break{display:none;flex-basis:100%;height:0}
+/* mid-width screens (the one-row controls no longer fit): keys and status on the first row, controls and Jump on the second */
+@media (min-width:641px) and (max-width:1079px){.hud-break{display:block}.bar,.jump{order:1}.credit{order:2}}
+@media (max-width:719px){.jump .key{display:none}}
+.credit{flex-basis:100%;margin:0;display:flex;justify-content:center;pointer-events:none}
+.credit .pill{pointer-events:auto;max-width:100%;box-sizing:border-box;padding:4px 12px;border-radius:999px;background:var(--hud-bg);font:400 10.5px/1.45 var(--f-ui);color:var(--hud-dim);text-align:center}
+.toast{position:fixed;left:50%;bottom:120px;z-index:3;transform:translateX(-50%);width:max-content;max-width:min(440px,calc(100% - 24px));box-sizing:border-box;padding:9px 14px;border-radius:12px;background:var(--panel);color:var(--ink);font:600 12.5px/1.4 var(--f-ui);text-align:center;text-wrap:balance;box-shadow:var(--hard-shadow);pointer-events:none}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.vh-btn{position:fixed;top:8px;left:8px;width:1px;height:1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);font-size:12px}
+.vh-btn:focus-visible{width:auto;height:auto;clip-path:none;padding:6px 10px;background:var(--hud-bg);color:var(--hud-fg);border-radius:8px;z-index:5}
+#rpmBtn.vh-btn:focus-visible{top:44px}
+
+/* record side picker (drawn on the body next to the power/speed capsule) and its title strip.
+   The strip is a pale card like the credit card, placed by script beside the picker; pressing it flips the record. */
+.side-strip{position:fixed;left:0;top:0;z-index:2;display:grid;gap:1px;max-width:min(210px,52vw);box-sizing:border-box;padding:6px 11px 7px;border:0;border-radius:10px;background:var(--panel);color:var(--ink);text-align:left;cursor:pointer;box-shadow:var(--hard-shadow);font-family:var(--f-ui)}
+.side-strip:hover{background:#FFF0F5}
+.side-strip:active{transform:translate(2px,3px);box-shadow:1px 1px 0 rgba(15,42,33,.35)}
+.side-strip:focus-visible{outline:2px solid var(--trail);outline-offset:2px}
+.side-strip .side-k{font:800 9.5px/1.2 var(--f-ui);font-stretch:125%;letter-spacing:.12em;color:var(--trail-deep)}
+.side-strip .side-t{font:800 13px/1.15 var(--f-ui);font-stretch:112%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-strip .side-s{font:500 10px/1.3 var(--f-ui);opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* download progress of a side (side B is fetched only when asked for): a thin bar under the title */
+.side-strip .side-bar{display:none;height:4px;margin-top:5px;border-radius:2px;background:rgba(22,61,49,.16);overflow:hidden}
+.side-strip .side-bar i{display:block;height:100%;width:0;border-radius:2px;background:var(--trail-deep);transition:width .12s linear}
+.side-strip.loading .side-bar{display:block}
+.side-strip.loading .side-s{font-variant-numeric:tabular-nums}
+@media (max-width:640px),(pointer:coarse) and (max-width:900px){.side-strip{padding:7px 11px 8px;min-height:44px}.side-strip .side-t{font-size:12.5px}}
+
+/* hint bubble over the skater */
+.tip{position:fixed;left:0;top:0;z-index:2;pointer-events:none;font:600 12px/1.2 var(--f-ui);color:var(--ink);background:var(--panel);padding:7px 11px;border-radius:10px;white-space:nowrap;transform:translate(-50%,-100%);transition:opacity .4s;box-shadow:var(--hard-shadow)}
+.tip::after{content:"";position:absolute;left:50%;bottom:-5px;width:10px;height:10px;background:var(--panel);transform:translateX(-50%) rotate(45deg)}
+.tip.gone{opacity:0}
+
+/* credit to the original work, on the corner panel */
+.tribute{position:fixed;left:12px;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:2;width:min(300px,58vw);box-sizing:border-box;padding:13px 15px 14px;color:var(--ink);display:grid;gap:3px;background:var(--panel);border-radius:12px;box-shadow:var(--hard-shadow)}
+.tribute p,.tribute h1{margin:0}
+.tribute .kicker{font:600 9.5px/1.35 var(--f-ui);font-stretch:112%;letter-spacing:.14em;text-transform:uppercase;opacity:.7}
+.tribute .work{margin-top:3px;font:800 clamp(30px,5.6vw,46px)/.92 var(--f-ui);font-stretch:125%;letter-spacing:-.015em;text-transform:uppercase;text-wrap:balance}
+.tribute .work .q{color:var(--trail-deep);font-weight:700}
+.tribute .artist{margin-top:4px;font:600 14px/1.3 var(--f-ui)}
+.tribute .event{font:500 10.5px/1.4 var(--f-ui);font-stretch:112%;letter-spacing:.03em;opacity:.75;font-variant-numeric:tabular-nums}
+.tribute .links{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:7px;font:600 11.5px/1.6 var(--f-ui)}
+.tribute a{color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.tribute a:hover{color:var(--trail-deep)}
+.tribute a:focus-visible{outline:2px solid var(--trail-deep);outline-offset:2px;border-radius:2px}
+.tribute .note{margin-top:7px;font:400 10.5px/1.45 var(--f-ui);opacity:.72;max-width:34ch}
+.tribute .short{display:none}
+
+/* phones and other touch-first screens: thumb-sized controls, a separate round jump button */
+@media (max-width:640px),(pointer:coarse) and (max-width:900px){
+  .hud{left:12px;right:12px;gap:8px;justify-content:flex-start}
+  .meta{max-width:calc(100% - 92px);font-size:12px}
+  .bar{order:2;width:100%;border-radius:16px;padding:5px;flex-wrap:nowrap;justify-content:space-between;gap:2px;backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--hud-solid)}
+  .bar button,.bar .file{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:5px;min-height:54px;padding:6px 2px;font-size:11px;border-radius:12px;text-align:center}
+  .bar .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .jump{position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px + 64px + 10px);width:70px;height:70px;min-height:0;padding:0;justify-content:center;border-radius:50%;background:var(--trail);color:var(--trail-ink);font-size:13px;box-shadow:var(--hard-shadow);backdrop-filter:none;-webkit-backdrop-filter:none}
+  .jump:hover{background:var(--trail)}
+  .jump:active{transform:translate(2px,3px);box-shadow:1px 1px 0 rgba(15,42,33,.35)}
+  .keys,.jump .key,.hud-break{display:none}
+  .credit{order:3}
+  .credit .pill{font-size:10px;border-radius:10px}
+  .credit .help{display:none}
+  .toast{max-width:calc(100% - 24px)}
+  .tribute{padding:10px 12px 11px;width:min(250px,60vw)}
+  .tribute .note,.tribute .long{display:none}
+  .tribute .short{display:inline}
+  .tribute .artist{font-size:13px}
+  .tribute .kicker{font-size:9px}
+  .tribute .work{font-size:27px}
+  .tribute .links{gap:0 12px;font-size:12px;line-height:1.9}
+}
+/* short landscape screens (phones turned sideways): one slim row of controls so the record stays visible */
+@media (max-height:500px) and (orientation:landscape){
+  .hud{flex-wrap:nowrap;justify-content:flex-start;gap:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}
+  .meta{order:0;flex:none;max-width:34vw}
+  .bar{order:1;width:auto;flex:none;border-radius:999px;gap:2px;padding:4px}
+  .bar button,.bar .file{flex:none;flex-direction:row;min-height:44px;padding:6px 11px;gap:6px;font-size:11.5px;border-radius:999px}
+  .credit,.keys,.jump .key,.hud-break{display:none}
+  .jump{width:64px;height:64px}
+  .tribute{width:min(240px,32vw)}
+  .tribute .kicker{display:none}
+}
+@media (prefers-reduced-motion:reduce){.tip{transition:none}}
+</style>
+<link rel="stylesheet" href="./studio.css">
+<canvas id="stage" aria-label="A tiny skater on a spinning record. Drag the skater onto the grooves to play the music."></canvas>
+<button id="powerBtn" class="vh-btn" aria-pressed="true">Power</button>
+<button id="rpmBtn" class="vh-btn">Speed 33⅓ RPM</button>
+<div class="tip" id="tip">Drag onto the grooves. Tap to jump.</div>
+
+
+<aside class="tribute" id="tribute" aria-label="关于节奏滑行">
+  <p class="kicker">互动原型 / v0.10.0</p><h1 class="work">Groove<br>in time<span class="q">.</span></h1>
+  <p class="artist">把音乐，滑成轨迹。</p><p class="note">每一次落脚，都有音乐的理由。<br>拖动小人，听见节奏的变化。</p>
+  <nav class="links"><a href="https://groove-skater.vercel.app/" target="_blank" rel="noopener">原参考作品 ↗</a><button id="btnMotion" aria-pressed="false">轻动效</button></nav>
+</aside>
+<section class="rhythm-panel" aria-label="音乐与动作"><button class="side-strip" id="sideStrip" type="button"><span class="side-k" id="sideKicker">SIDE A</span><span class="side-t" id="sideTitle">Pocket Groove</span><span class="side-s" id="sideSub">轻快律动</span><span class="side-bar" aria-hidden="true"><i id="sideBarFill"></i></span></button><div class="tempo"><strong id="bpmValue">—</strong><span id="bpmCaption">播放后识别节奏</span></div><div class="beat-lights" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p id="motionName">等音乐开始</p><p id="rhythmMode">等待音乐</p><div class="energy-track"><i id="energyFill"></i></div><button id="btnSync" aria-pressed="true">声音驱动</button><button id="btnLibrary">动作库 16</button><button id="btnRetry" hidden>重试加载</button><div class="featured-song default-selection"><span>当前曲目</span><div class="artist-head"><div class="artist-avatar" data-side="D"><img src="./kieran-avatar-source.png" width="728" height="786" alt="Kieran 的头像"></div><div><strong>Goodbye to Your Light</strong><p>Kieran</p></div></div><div class="song-credit" aria-label="歌曲原创信息"><span>作曲 <b>Kieran</b></span><span>作词 <b>Kieran</b></span></div><button id="btnFeatured">播放这首</button><label class="track-picker">切换曲目<select id="trackPicker" aria-label="切换曲目"><option value="3" selected>Goodbye to Your Light · Kieran</option><option value="2">蛹 · rain / 蛹·夏</option><option value="0">Pocket Groove</option><option value="1">Night Lines</option><option value="-1" hidden>你的音乐</option></select></label></div><div class="sound-map"><div><span>低频 → 脚步 / 重心</span><i><b id="meter-low"></b></i></div><div><span>中频 → 肩膀 / 手肘</span><i><b id="meter-body"></b></i></div><div><span>高频 → 手腕 / 脚尖</span><i><b id="meter-air"></b></i></div><div><span>伴奏 / 人声 → 伸展呼吸</span><i><b id="meter-sustain"></b></i></div></div><p id="moodName">随音乐呼吸</p><div class="lyric-map"><p id="lyricStatus">可导入 LRC，按词意动作</p><small id="intentLabel">声音决定落点与力度</small><label class="lrc-import">导入 LRC 歌词<input id="lyricInput" class="vh" type="file" accept=".lrc,.txt,text/plain"></label></div><details class="sync-adjust"><summary>听觉对齐微调</summary><label>动作偏移 <output id="syncOffsetValue">+0 ms</output><input id="syncOffset" type="range" min="-200" max="200" step="10" value="0"></label></details><p class="local-note">音频 / 歌词仅在本机分析</p></section>
+
+<dialog id="motionLibrary" aria-labelledby="libraryTitle"><header><div><small>原参考作品 · 动作采集</small><h2 id="libraryTitle">小人的动作库</h2><p>单项并排预览。音乐播放按声音与词意触发，不按此列表轮换。</p></div><button id="closeLibrary" aria-label="关闭动作库">×</button></header><div id="motionGrid"></div><p class="library-foot">16种动作与姿态 · 跳跃和落地效果可用主界面的“跳跃”体验。</p></dialog><div class="timeline"><button id="btnReplay" aria-label="从头播放" title="从头播放">↺</button><div class="wave-wrap"><div id="waveform" aria-hidden="true"></div><div id="progressFill" aria-hidden="true"></div><input id="seek" type="range" min="0" max="1000" value="0" aria-label="歌曲进度"></div><span>拖动进度试听</span></div><div class="hud">
+  <div class="meta" id="meta" data-state="idle" aria-live="polite"><span class="dot"></span><span id="status">等待播放</span><span class="time" id="time">0:00 / 0:54</span></div>
+  <span class="hud-break" aria-hidden="true"></span>
+  <div class="bar" role="toolbar" aria-label="Controls">
+    <button id="btnSound" class="primary" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><span class="lbl">播放音乐</span></button>
+    <button id="btnTheme"><span class="swatch" aria-hidden="true"></span><span class="lbl">Lavender</span></button>
+    <label class="file" for="fileInput"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span class="lbl">导入音乐</span></label>
+    <input type="file" id="fileInput" class="vh" accept="audio/*">
+    <button id="btnTrail" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c4-8 8 4 12-4s4-6 6-6"/></svg><span class="lbl">保留轨迹</span></button>
+    <button id="btnClear"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span class="lbl">清空</span></button>
+  </div>
+  <button id="btnJump" class="jump">跳跃<kbd class="key key-wide" aria-hidden="true">Space</kbd></button>
+  <div class="keys" id="keysHint" aria-label="Keyboard: W A S D or arrow keys to move, Space to jump">
+    <span class="wasd" aria-hidden="true"><kbd class="key">W</kbd><kbd class="key">A</kbd><kbd class="key">S</kbd><kbd class="key">D</kbd></span>
+    <span class="keys-lbl" aria-hidden="true">移动<small>WASD / 方向键</small></span>
+  </div>
+  <p class="credit" id="credit"><span class="pill"><span id="creditSong">Goodbye to Your Light · Kieran · 作词 / 作曲：Kieran</span><span class="help" id="creditHelp"> 右上可切换唱片与转速。</span></span></p>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module" src="./app.js"></script>
+</body></html>

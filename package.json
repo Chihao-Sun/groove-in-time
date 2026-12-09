@@ -1,0 +1,11 @@
+{
+  "name": "groove-rhythm-local",
+  "version": "0.10.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "build": "node scripts/build-static.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

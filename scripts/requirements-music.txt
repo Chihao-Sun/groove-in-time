@@ -1,0 +1,4 @@
+demucs==4.1.0
+mlx-whisper==0.4.3
+transformers==5.20.0
+soundfile==0.14.0

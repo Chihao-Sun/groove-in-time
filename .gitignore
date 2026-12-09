@@ -1,0 +1,15 @@
+node_modules/
+evidence/
+.env
+.env.*
+*.tar
+*.tar.gz
+.DS_Store
+dist/
+worker/index.js
+
+/public/featured.mp3
+/public/goodbye-to-your-light.m4a
+/public/kieran-avatar-source.png
+/public/yong-album.png
+/public/featured-cues.json
